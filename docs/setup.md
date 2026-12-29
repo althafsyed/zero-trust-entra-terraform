@@ -1,8 +1,8 @@
 # Setup
 
-Steps 1 to 4 deploy from a local machine. Steps 5 and 6 add the pipeline.
+Commands are for Windows PowerShell. Steps 2 and 3 run locally, the policies and PIM settings are deployed by the pipeline.
 
-Requirements: a tenant with P2, Terraform 1.11+, Azure CLI, GitHub CLI.
+Requirements: a tenant with P2, an Azure subscription, Terraform 1.11+, Azure CLI, Git, GitHub CLI.
 
 ## 1. Create the accounts
 
@@ -26,7 +26,7 @@ cd scripts
 
 The script looks up only these five usernames and asks before it touches one that already exists. Passwords go to `zt-lab-passwords.csv` in your user folder. Move them to a password manager, then delete the file.
 
-Next, register MFA for each test user, and a passkey for each emergency account. Sign in once with each emergency account before you go on. Microsoft enforces MFA on its admin portals for [emergency accounts too](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access), so a password alone will not get you in.
+The passwords and MFA aren't needed until step 7. If the file gets lost, reset them in the admin center. Microsoft enforces MFA on its admin portals for [emergency accounts too](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access), so a password alone will not get you in.
 
 ### If the tenant already has users
 
@@ -43,20 +43,20 @@ Before step 7, note whether security defaults are on and which Conditional Acces
 
 ## 2. Run the identity bootstrap
 
-Sign in as a Global Administrator. `--allow-no-subscriptions` is needed if the tenant has no Azure subscription.
+Sign in as a Global Administrator.
 
-```sh
-az login --tenant YOUR-TENANT.onmicrosoft.com --allow-no-subscriptions
-cd bootstrap/identity
-cp terraform.tfvars.example terraform.tfvars   # then fill it in
+```powershell
+az login --tenant YOUR-TENANT.onmicrosoft.com
+cd bootstrap\identity
+Copy-Item terraform.tfvars.example terraform.tfvars
 terraform init
-terraform plan
-terraform apply
+terraform plan "-out=bootstrap.tfplan"
+terraform apply bootstrap.tfplan
 ```
 
-Find the values for `terraform.tfvars` like this:
+Fill in `terraform.tfvars` before the plan. The IDs come from:
 
-```sh
+```powershell
 az ad user show --id breakglass-01@YOUR-TENANT.onmicrosoft.com --query id --output tsv
 gh api repos/OWNER/REPO --jq '{owner_id: .owner.id, repository_id: .id}'
 ```
@@ -67,48 +67,22 @@ The state file stays on your computer. Keep a private backup. It holds object ID
 
 Then add `pat.pilot` to the `ZT-Pilot-Users` group.
 
-## 3. Choose where state lives
+## 3. Create the state storage
 
-**With an Azure subscription.** Needed for the pipeline.
+The storage account name has to be globally unique, 3 to 24 lowercase letters and digits.
 
-```sh
-cd bootstrap/state-storage
-export ARM_SUBSCRIPTION_ID=YOUR-SUBSCRIPTION-ID
+```powershell
+cd ..\state-storage
+$env:ARM_SUBSCRIPTION_ID = az account show --query id --output tsv
+$ids = terraform "-chdir=../identity" output -json principal_object_ids | ConvertFrom-Json
+@{ storage_account_name = 'YOURUNIQUENAME'; location = 'centralindia'; principal_object_ids = $ids } |
+    ConvertTo-Json | Set-Content -Encoding ascii terraform.tfvars.json
 terraform init
-terraform apply -var storage_account_name=YOURUNIQUENAME \
-  -var "principal_object_ids=$(terraform -chdir=../identity output -json principal_object_ids)"
+terraform plan "-out=storage.tfplan"
+terraform apply storage.tfplan
 ```
 
-To deploy from your computer as well, give yourself the Storage Blob Data Contributor role on the storage account. Then create `backend.hcl` in each environment:
-
-```hcl
-storage_account_name = "YOURUNIQUENAME"
-container_name       = "tfstate-dev" # or tfstate-prod
-key                  = "terraform.tfstate"
-```
-
-**Without a subscription.** Create `backend_override.tf` in each environment. Git ignores it.
-
-```hcl
-terraform {
-  backend "local" {}
-}
-```
-
-## 4. Deploy dev from your computer
-
-```sh
-cd environments/dev
-cp terraform.tfvars.example terraform.tfvars   # then fill it in
-terraform init                                 # add -backend-config=backend.hcl when using Azure storage
-terraform plan -out=dev.tfplan
-terraform show -json dev.tfplan > plan.json && python3 ../../scripts/plan_guard.py check plan.json
-terraform apply dev.tfplan
-```
-
-Do the same for prod. Every policy is in report-only mode, so nothing changes for users yet.
-
-## 5. Protect the repository first
+## 4. Protect the repository
 
 Do this before step 6, otherwise nothing stops an unapproved apply.
 
@@ -117,28 +91,46 @@ Do this before step 6, otherwise nothing stops an unapproved apply.
 3. On `prod`, add a required reviewer.
 4. Add a ruleset for `main` that requires a pull request and the CI checks.
 
-On GitHub Free, required reviewers and rulesets work only for public repositories.
+On GitHub Free this only works for public repositories.
 
-## 6. Switch the pipeline on
+## 5. Add the secrets
 
-```sh
-gh secret set AZURE_TENANT_ID
-gh secret set AZURE_PLAN_CLIENT_ID         # client_ids["plan"] from bootstrap/identity
-gh secret set AZURE_APPLY_DEV_CLIENT_ID    # client_ids["apply-dev"]
-gh secret set AZURE_APPLY_PROD_CLIENT_ID   # client_ids["apply-prod"]
-gh secret set TFSTATE_STORAGE_ACCOUNT
-gh secret set TFVARS_DEV < dev.tfvars.json
-gh secret set TFVARS_PROD < prod.tfvars.json
+```powershell
+$clients = terraform "-chdir=../identity" output -json client_ids | ConvertFrom-Json
+az account show --query tenantId --output tsv | gh secret set AZURE_TENANT_ID
+$clients.plan         | gh secret set AZURE_PLAN_CLIENT_ID
+$clients.'apply-dev'  | gh secret set AZURE_APPLY_DEV_CLIENT_ID
+$clients.'apply-prod' | gh secret set AZURE_APPLY_PROD_CLIENT_ID
+'YOURUNIQUENAME'      | gh secret set TFSTATE_STORAGE_ACCOUNT
+
+$alex = 'alex.admin@YOUR-TENANT.onmicrosoft.com'
+@{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('reports-reader') } } } |
+    ConvertTo-Json -Depth 5 -Compress | gh secret set TFVARS_DEV
+@{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('conditional-access-admin') } } } |
+    ConvertTo-Json -Depth 5 -Compress | gh secret set TFVARS_PROD
+```
+
+These are identifiers, not credentials. They are secrets only so GitHub masks them in logs.
+
+## 6. Deploy
+
+```powershell
 gh variable set PIPELINE_ENABLED --body true
+gh workflow run Deploy
+gh run watch
 ```
 
-These are identifiers, not credentials. They are secrets only so GitHub masks them in logs. The two `TFVARS` values hold the same settings as `terraform.tfvars`, written as JSON:
+Dev is applied first, then prod waits for approval. Every policy is report-only, so nothing changes for users yet.
 
-```json
-{"eligible_admins": {"alex": {"user_principal_name": "alex.admin@YOUR-TENANT.onmicrosoft.com", "groups": ["reports-reader"]}}}
-```
+Deploying from a local machine with `az login` doesn't work reliably here. The Azure CLI app [isn't authorized](https://github.com/Azure/azure-cli/issues/33062) for the Conditional Access and PIM permissions in Microsoft Graph. The pipeline identities have exactly the ones they need.
 
 ## 7. Enforce policies one at a time
+
+Before turning off security defaults or enforcing anything:
+
+- both emergency accounts have a saved password and a passkey
+- both have signed in successfully with the passkey
+- the test users have a password and MFA
 
 1. Review report-only results under **Entra admin center > Conditional Access > Insights and reporting**, or on individual sign-in log entries.
 2. Register a passkey for every admin before you enforce CA003.
