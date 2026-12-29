@@ -1,0 +1,55 @@
+name: Plan
+
+on:
+  pull_request:
+    paths: ["environments/**", "modules/**", "scripts/**", ".github/**"]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  plan:
+    # no secrets on forks or dependabot PRs
+    if: >-
+      vars.PIPELINE_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { environment: dev, tfvars: TFVARS_DEV }
+          - { environment: prod, tfvars: TFVARS_PROD }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/terraform-plan
+        with:
+          environment: ${{ matrix.environment }}
+          client-id: ${{ secrets.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          state-storage-account: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+          tfvars-json: ${{ secrets[matrix.tfvars] }}
+          allow-weakening: ${{ contains(github.event.pull_request.labels.*.name, 'security-exception') }}
+
+      - name: Comment on the pull request
+        if: always() && hashFiles(format('environments/{0}/plan.json', matrix.environment)) != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          marker="<!-- plan-$ENVIRONMENT -->"
+          body="$marker"$'\n'"$(cat "$RUNNER_TEMP/plan-summary.md")"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+          fi

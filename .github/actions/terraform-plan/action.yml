@@ -1,0 +1,102 @@
+name: Terraform plan
+description: Plans one environment, runs the safety guard, and reports resource addresses only.
+
+inputs:
+  environment:
+    description: dev or prod
+    required: true
+  client-id:
+    description: Entra application (client) ID to sign in as
+    required: true
+  tenant-id:
+    description: Entra tenant ID
+    required: true
+  state-storage-account:
+    description: Storage account that holds the Terraform state
+    required: true
+  tfvars-json:
+    description: Terraform variables for the environment, as JSON
+    required: true
+  lock:
+    description: Whether to lock the state. The plan identity cannot.
+    default: "false"
+  allow-weakening:
+    description: Permit removing or un-enforcing a control
+    default: "false"
+
+outputs:
+  has-changes:
+    description: Whether the plan changes anything
+    value: ${{ steps.plan.outputs.has-changes }}
+  digest:
+    description: Fingerprint of the planned changes
+    value: ${{ steps.plan.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: 1.17.3
+        terraform_wrapper: false
+
+    - name: Configure sign-in and variables
+      shell: bash
+      working-directory: environments/${{ inputs.environment }}
+      env:
+        CLIENT_ID: ${{ inputs.client-id }}
+        TENANT_ID: ${{ inputs.tenant-id }}
+        TFVARS_JSON: ${{ inputs.tfvars-json }}
+      run: |
+        # mask UPNs and IPs, terraform errors can print them
+        jq -r '(.eligible_admins // {} | .[].user_principal_name), (.trusted_ip_ranges // [] | .[])' <<<"$TFVARS_JSON" |
+          while read -r value; do echo "::add-mask::$value"; done
+        printf '%s' "$TFVARS_JSON" > ci.auto.tfvars.json
+        {
+          echo "ARM_CLIENT_ID=$CLIENT_ID"
+          echo "ARM_TENANT_ID=$TENANT_ID"
+          echo "ARM_USE_OIDC=true"
+        } >> "$GITHUB_ENV"
+
+    - name: Initialise
+      shell: bash
+      working-directory: environments/${{ inputs.environment }}
+      env:
+        STORAGE_ACCOUNT: ${{ inputs.state-storage-account }}
+        STATE_CONTAINER: tfstate-${{ inputs.environment }}
+      run: |
+        terraform init -input=false -lockfile=readonly \
+          -backend-config="storage_account_name=$STORAGE_ACCOUNT" \
+          -backend-config="container_name=$STATE_CONTAINER" \
+          -backend-config="key=terraform.tfstate"
+
+    - name: Plan and check
+      id: plan
+      shell: bash
+      working-directory: environments/${{ inputs.environment }}
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        LOCK: ${{ inputs.lock }}
+        ALLOW_WEAKENING: ${{ inputs.allow-weakening }}
+      run: |
+        # full plan has tenant details, keep it out of the log
+        terraform plan -input=false -lock="$LOCK" -out=apply.tfplan > /dev/null
+        terraform show -json apply.tfplan > plan.json
+
+        guard="$GITHUB_WORKSPACE/scripts/plan_guard.py"
+        {
+          echo "### Plan for $ENVIRONMENT"
+          echo
+          python3 "$guard" summary plan.json
+        } | tee "$RUNNER_TEMP/plan-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+        if grep -q '^No changes' "$RUNNER_TEMP/plan-summary.md"; then
+          echo "has-changes=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "has-changes=true" >> "$GITHUB_OUTPUT"
+        fi
+        echo "digest=$(python3 "$guard" digest plan.json)" >> "$GITHUB_OUTPUT"
+
+        flags=()
+        if [ "$ALLOW_WEAKENING" = "true" ]; then flags+=(--allow-weakening); fi
+        python3 "$guard" check plan.json "${flags[@]}"

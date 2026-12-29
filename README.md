@@ -1,0 +1,63 @@
+# zero-trust-entra-terraform
+
+Terraform for Conditional Access and PIM in a Microsoft Entra ID lab tenant, deployed with GitHub Actions over OIDC (no client secrets).
+
+It manages:
+
+- 8 Conditional Access policies, report-only until enforced
+- admin roles through PIM for Groups, so nobody except the break-glass accounts needs a standing role
+- the pipeline's own app registrations, with separate read-only and write identities
+
+Not deployed yet. The code validates and the offline tests pass. Results from the lab tenant will go in [docs/attack-tests.md](docs/attack-tests.md).
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  admin[Global Admin] -->|run once| boot[bootstrap/]
+  pr[PR] -->|read-only| plan[plan + guard]
+  main[main] --> plan
+  plan --> gate{approval}
+  gate -->|write| apply[apply]
+  boot --> entra[(Entra ID)]
+  apply --> entra
+  drift[daily drift check] -.-> entra
+```
+
+`bootstrap/` creates the role-assignable groups and the pipeline identities. It runs locally as Global Admin because the permission it needs is too powerful for a pipeline. `environments/` holds everything the pipeline manages.
+
+An admin activates membership of a group in PIM, which needs MFA and a justification. Privileged groups also need approval. The group already has the directory role, and membership is removed after 1 to 8 hours depending on the group.
+
+## Policies
+
+| Key | Policy | Applies to |
+| --- | --- | --- |
+| CA001 | Require MFA | all users |
+| CA002 | Block legacy authentication | all users |
+| CA003 | Require phishing-resistant MFA | admin roles |
+| CA004 | Require MFA on medium/high sign-in risk | all users |
+| CA005 | Require password change on high user risk | all users |
+| CA006 | Block device code flow | all users |
+| CA007 | Require MFA to register security info | all users |
+| CA008 | 4 hour sessions, no persistent browser | admin roles |
+
+The break-glass group is excluded from all of them. In dev every policy targets a pilot group instead.
+
+## Checks
+
+CI runs `terraform validate` and `terraform test`, TFLint, Checkov and the tests for `scripts/plan_guard.py`. The guard reads the plan JSON and fails if a policy doesn't exclude the break-glass group, if PIM rules allow permanent access or activation without MFA, or if a control is being removed.
+
+To run the module tests locally:
+
+```sh
+cd modules/conditional-access
+terraform init -backend=false
+terraform test
+```
+
+## Docs
+
+- [Setup](docs/setup.md)
+- [Design decisions](docs/decisions.md)
+- [Threat model](docs/threat-model.md)
+- [Attack tests](docs/attack-tests.md)

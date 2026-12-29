@@ -1,0 +1,74 @@
+name: Deploy one environment
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      allow-weakening: { type: boolean, default: false }
+    secrets:
+      plan-client-id: { required: true }
+      apply-client-id: { required: true }
+      tenant-id: { required: true }
+      state-storage-account: { required: true }
+      tfvars-json: { required: true }
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      has-changes: ${{ steps.plan.outputs.has-changes }}
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        uses: ./.github/actions/terraform-plan
+        with:
+          environment: ${{ inputs.environment }}
+          client-id: ${{ secrets.plan-client-id }}
+          tenant-id: ${{ secrets.tenant-id }}
+          state-storage-account: ${{ secrets.state-storage-account }}
+          tfvars-json: ${{ secrets.tfvars-json }}
+          allow-weakening: ${{ inputs.allow-weakening }}
+
+  apply:
+    needs: plan
+    if: needs.plan.outputs.has-changes == 'true'
+    runs-on: ubuntu-latest
+    # required reviewer lives on this environment, and the OIDC subject depends on it
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        uses: ./.github/actions/terraform-plan
+        with:
+          environment: ${{ inputs.environment }}
+          client-id: ${{ secrets.apply-client-id }}
+          tenant-id: ${{ secrets.tenant-id }}
+          state-storage-account: ${{ secrets.state-storage-account }}
+          tfvars-json: ${{ secrets.tfvars-json }}
+          lock: "true"
+          allow-weakening: ${{ inputs.allow-weakening }}
+
+      # Not using a plan artifact: it contains tenant details and artifacts on public repos are downloadable.
+      # Re-plan and compare hashes instead.
+      - name: Confirm this is the approved plan
+        env:
+          APPROVED: ${{ needs.plan.outputs.digest }}
+          CURRENT: ${{ steps.plan.outputs.digest }}
+        run: |
+          if [ "$APPROVED" != "$CURRENT" ]; then
+            echo "::error::The tenant changed after approval. Run the workflow again and review the new plan."
+            exit 1
+          fi
+
+      - name: Apply
+        working-directory: environments/${{ inputs.environment }}
+        run: terraform apply -input=false apply.tfplan > /dev/null

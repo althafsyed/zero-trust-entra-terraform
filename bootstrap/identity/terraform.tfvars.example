@@ -1,0 +1,13 @@
+break_glass_user_object_ids = [
+  "00000000-0000-0000-0000-000000000001",
+  "00000000-0000-0000-0000-000000000002",
+]
+
+approver_user_object_ids = ["00000000-0000-0000-0000-000000000003"]
+
+github_repository = {
+  owner         = "your-github-login"
+  owner_id      = 1
+  name          = "zero-trust-entra-terraform"
+  repository_id = 2
+}

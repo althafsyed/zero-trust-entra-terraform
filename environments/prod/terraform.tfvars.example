@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars, which Git ignores. In CI the same values come from a repository secret as JSON.
+eligible_admins = {
+  alex = {
+    user_principal_name = "alex.admin@example.onmicrosoft.com"
+    groups              = ["conditional-access-admin"]
+  }
+}
+
+trusted_ip_ranges = []
