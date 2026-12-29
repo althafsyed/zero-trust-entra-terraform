@@ -69,6 +69,8 @@ Then add `pat.pilot` to the `ZT-Pilot-Users` group.
 
 ## 3. Create the state storage
 
+The subscription has to be in the same tenant as the pipeline identities, otherwise Azure can't give them access. Run this as an account with Owner on the subscription.
+
 The storage account name has to be globally unique, 3 to 24 lowercase letters and digits.
 
 ```powershell
