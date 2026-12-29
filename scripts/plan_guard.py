@@ -99,12 +99,25 @@ def check(plan, allow_weakening=False):
     return problems
 
 
+def changed_fields(change):
+    """Names of the top-level fields an update touches, never their values."""
+    if change["actions"] != ["update"]:
+        return ""
+    before, after = change.get("before") or {}, change.get("after") or {}
+    unknown = change.get("after_unknown") or {}
+    fields = {key for key in {*before, *after} if before.get(key) != after.get(key)}
+    return ", ".join(sorted(fields | {key for key, value in unknown.items() if value is True}))
+
+
 def summary(plan):
     changes = real_changes(plan)
     if not changes:
         return "No changes."
-    lines = ["| Action | Resource |", "| --- | --- |"]
-    lines += [f"| {' then '.join(c['change']['actions'])} | `{c['address']}` |" for c in changes]
+    lines = ["| Action | Resource | Changed fields |", "| --- | --- | --- |"]
+    lines += [
+        f"| {' then '.join(c['change']['actions'])} | `{c['address']}` | {changed_fields(c['change'])} |"
+        for c in changes
+    ]
     return "\n".join(lines)
 
 

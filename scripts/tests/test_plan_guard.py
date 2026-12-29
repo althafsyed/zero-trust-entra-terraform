@@ -98,6 +98,14 @@ def test_unexpected_resource_types_are_blocked():
     assert plan_guard.check(plan(resource("azuread_application_password", {})))
 
 
+def test_summary_names_changed_fields_without_values():
+    before = {"duration": "P30D", "justification": "same"}
+    text = plan_guard.summary(plan(resource(
+        plan_guard.PIM_ELIGIBILITY, {"duration": "P90D", "justification": "same"}, ["update"], before)))
+    assert "duration" in text
+    assert "justification" not in text and "P90D" not in text and "P30D" not in text
+
+
 def test_summary_has_addresses_but_no_values():
     text = plan_guard.summary(plan(resource(plan_guard.CA_POLICY, ca_policy())))
     assert f"{plan_guard.CA_POLICY}.x" in text
