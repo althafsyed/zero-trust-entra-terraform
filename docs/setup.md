@@ -87,6 +87,28 @@ terraform apply storage.tfplan
 
 On a new subscription the apply fails with `MissingSubscriptionRegistration` if the `Microsoft.Storage` provider isn't registered first.
 
+Then add an empty state file for each environment. The plan identity is read-only, and `terraform init` tries to write one if it's missing, which fails with `AuthorizationPermissionMismatch`. Owner doesn't include access to the blobs, so this gives your account that role for a few minutes. The role can take up to 10 minutes to work.
+
+```powershell
+$account = 'YOURUNIQUENAME'
+$me = az ad signed-in-user show --query id --output tsv
+$scope = az storage account show --name $account --query id --output tsv
+az role assignment create --assignee-object-id $me --assignee-principal-type User --role "Storage Blob Data Contributor" --scope $scope --output none
+
+foreach ($name in 'dev', 'prod') {
+    $state = "$env:TEMP\empty-$name.tfstate"
+    @{ version = 4; terraform_version = '1.17.3'; serial = 1; lineage = "$(New-Guid)"; outputs = @{}; resources = @() } |
+        ConvertTo-Json | Set-Content -Encoding ascii $state
+    az storage blob upload --account-name $account --container-name "tfstate-$name" --name terraform.tfstate --file $state --auth-mode login --output none
+}
+```
+
+If the upload is refused, wait a few minutes and run the loop again. It won't replace a state file that already exists. Remove the role afterwards:
+
+```powershell
+az role assignment delete --assignee $me --role "Storage Blob Data Contributor" --scope $scope
+```
+
 ## 4. Protect the repository
 
 Do this before step 6, otherwise nothing stops an unapproved apply.
