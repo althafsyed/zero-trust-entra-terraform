@@ -101,19 +101,42 @@ On GitHub Free this only works for public repositories.
 ## 5. Add the secrets
 
 ```powershell
-$clients = terraform "-chdir=../identity" output -json client_ids | ConvertFrom-Json
-az account show --query tenantId --output tsv | gh secret set AZURE_TENANT_ID
-$clients.plan         | gh secret set AZURE_PLAN_CLIENT_ID
-$clients.'apply-dev'  | gh secret set AZURE_APPLY_DEV_CLIENT_ID
-$clients.'apply-prod' | gh secret set AZURE_APPLY_PROD_CLIENT_ID
-'YOURUNIQUENAME'      | gh secret set TFSTATE_STORAGE_ACCOUNT
-
+$c = terraform "-chdir=../identity" output -json client_ids | ConvertFrom-Json
+$tenant = az account show --query tenantId --output tsv
 $alex = 'alex.admin@YOUR-TENANT.onmicrosoft.com'
-@{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('reports-reader') } } } |
-    ConvertTo-Json -Depth 5 -Compress | gh secret set TFVARS_DEV
-@{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('conditional-access-admin') } } } |
-    ConvertTo-Json -Depth 5 -Compress | gh secret set TFVARS_PROD
+$dev  = @{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('reports-reader') } } } | ConvertTo-Json -Depth 5 -Compress
+$prod = @{ eligible_admins = @{ alex = @{ user_principal_name = $alex; groups = @('conditional-access-admin') } } } | ConvertTo-Json -Depth 5 -Compress
+
+$file = "$env:TEMP\zt-secrets.env"
+Set-Content -Encoding ascii -Path $file -Value @(
+    "AZURE_TENANT_ID=$tenant"
+    "AZURE_PLAN_CLIENT_ID=$($c.plan)"
+    "AZURE_APPLY_DEV_CLIENT_ID=$($c.'apply-dev')"
+    "AZURE_APPLY_PROD_CLIENT_ID=$($c.'apply-prod')"
+    "TFSTATE_STORAGE_ACCOUNT=YOURUNIQUENAME"
+    "TFVARS_DEV='$dev'"
+    "TFVARS_PROD='$prod'"
+)
 ```
+
+Check the file before uploading it. This should print `7 good lines, 0 hidden characters`:
+
+```powershell
+$guid = '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+$good = @(Get-Content $file | Where-Object { $_ -cmatch "^AZURE_[A-Z_]+=$guid$|^TFSTATE_STORAGE_ACCOUNT=[a-z0-9]{3,24}$|^TFVARS_(DEV|PROD)='\{[ -~]+\}'$" }).Count
+$odd = @([IO.File]::ReadAllBytes($file) | Where-Object { $_ -gt 126 }).Count
+"$good good lines, $odd hidden characters"
+```
+
+Then upload it, delete it, and list the names:
+
+```powershell
+gh secret set --env-file $file
+Remove-Item $file
+gh secret list
+```
+
+Don't pipe values into `gh secret set` from Windows PowerShell. Depending on the console encoding it can add a byte order mark, which gets saved as part of the secret, and the Azure sign-in then fails.
 
 These are identifiers, not credentials. They are secrets only so GitHub masks them in logs.
 
