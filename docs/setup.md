@@ -76,6 +76,7 @@ The storage account name has to be globally unique, 3 to 24 lowercase letters an
 ```powershell
 cd ..\state-storage
 $env:ARM_SUBSCRIPTION_ID = az account show --query id --output tsv
+az provider register --namespace Microsoft.Storage --wait
 $ids = terraform "-chdir=../identity" output -json principal_object_ids | ConvertFrom-Json
 @{ storage_account_name = 'YOURUNIQUENAME'; location = 'centralindia'; principal_object_ids = $ids } |
     ConvertTo-Json | Set-Content -Encoding ascii terraform.tfvars.json
@@ -83,6 +84,8 @@ terraform init
 terraform plan "-out=storage.tfplan"
 terraform apply storage.tfplan
 ```
+
+On a new subscription the apply fails with `MissingSubscriptionRegistration` if the `Microsoft.Storage` provider isn't registered first.
 
 ## 4. Protect the repository
 
