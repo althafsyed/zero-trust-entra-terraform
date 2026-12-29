@@ -50,7 +50,7 @@ module "conditional_access" {
   trusted_ip_ranges           = var.trusted_ip_ranges
 
   # everything else stays report-only
-  enforced_policies = ["CA001", "CA002", "CA006"]
+  enforced_policies = []
 }
 
 module "pim_groups" {
