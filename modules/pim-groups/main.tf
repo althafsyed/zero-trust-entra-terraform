@@ -69,4 +69,10 @@ resource "azuread_privileged_access_group_eligibility_schedule" "member" {
 
   # policy first, then eligibility
   depends_on = [azuread_group_role_management_policy.member]
+
+  lifecycle {
+    # Entra stores an end date instead of the duration, so every plan would show a change.
+    # To change the duration or renew, replace the resource.
+    ignore_changes = [duration]
+  }
 }
