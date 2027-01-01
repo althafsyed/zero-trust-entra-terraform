@@ -19,7 +19,7 @@ Tests 1 to 5 need the policy to be enforced for `pat.pilot` in dev. In report-on
 | 9 | Weaken a policy in the portal | Drift | Set a dev policy to **Off**, then run the drift workflow | An issue names the policy | |
 | 10 | Remove the break-glass exclusion | Guard | In a pull request, remove `excluded_groups` from the module | Tests and the plan guard fail | |
 | 11 | Use the write identity from a pull request | OIDC | In a pull request, make the plan job use an apply client ID | Sign-in fails because the subject does not match | |
-| 12 | Emergency access still works | Break-glass | Sign in with an emergency account while all policies are enforced | Access granted | |
+| 12 | Emergency access still works | Break-glass | Sign in with an emergency account while the policies are enforced | Access granted | 1 Jan 2027: passed with CA001, CA002 and CA006 enforced. `breakglass-01` got into the Azure portal and the log shows all three as Not Applied in dev and prod. The entry has no authentication details, so it doesn't show which method was used. |
 
 Undo the changes from tests 7, 9, 10 and 11 afterwards.
 

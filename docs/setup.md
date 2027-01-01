@@ -186,7 +186,7 @@ Before turning off security defaults or enforcing anything:
 2. Register a passkey for every admin before you enforce CA003.
 3. Turn off security defaults immediately before you enforce the first policy. The two cannot be used together. Start with CA001 and CA002, so there is no gap in protection.
 4. Add the policy key to `enforced_policies` in the environment's `main.tf`, and open a pull request.
-5. Test with `pat.pilot` before you go on to the next policy.
+5. Test with `pat.pilot` before you go on to the next policy. Changes aren't instant: in prod, a sign-in 20 minutes after the apply didn't list the new policies yet, and one after 30 minutes did.
 
 ## If you are locked out
 
