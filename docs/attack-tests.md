@@ -8,7 +8,7 @@ Tests 1 to 5 need the policy to be enforced for `pat.pilot` in dev. In report-on
 
 | # | Attack | Policy | How | Expected | Result |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Sign in with a stolen password | CA001 | Sign in as `pat.pilot` in a private window, knowing only the password | MFA prompt, no access | |
+| 1 | Sign in with a stolen password | CA001 | Sign in as `pat.pilot` in a private window, knowing only the password | MFA prompt, no access | 1 Jan 2027: passed. The password was accepted, the Authenticator request was denied and there was no access. The log entry shows CA001 in dev with result Failure. |
 | 2 | Password spray over legacy protocols | CA002 | Connect with an old client that uses basic authentication | Blocked, client app shown as legacy | |
 | 3 | Device code phishing | CA006 | Run `az login --use-device-code --allow-no-subscriptions` and enter the code as `pat.pilot` | Blocked by CA006 | 1 Jan 2027: passed. Blocked with error 53003, the sign-in log shows CA006 with result Failure and control Block. |
 | 4 | Sign in from an anonymous network | CA004 | Sign in as `pat.pilot` through Tor Browser | Risky sign-in detected, MFA required | |
