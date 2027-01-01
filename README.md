@@ -8,7 +8,7 @@ It manages:
 - admin roles through PIM for Groups, so nobody except the break-glass accounts needs a standing role
 - the pipeline's own app registrations, with separate read-only and write identities
 
-Dev and prod are deployed to the lab tenant through the pipeline. Every policy is still report-only, nothing is enforced yet. Attack tests haven't been run; results will go in [docs/attack-tests.md](docs/attack-tests.md).
+Dev and prod are deployed to the lab tenant through the pipeline. CA001 (MFA), CA002 (legacy authentication) and CA006 (device code flow) are enforced in both, and replace security defaults. The other five are still report-only. Test results are in [docs/attack-tests.md](docs/attack-tests.md).
 
 ## How it fits together
 
