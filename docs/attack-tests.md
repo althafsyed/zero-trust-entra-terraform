@@ -2,7 +2,7 @@
 
 Run against the lab tenant with the accounts from [setup](setup.md).
 
-Add the date, result and a screenshot for each, with tenant name, IPs and IDs hidden. Tests with an empty result haven't been run yet.
+Add the date and result for each, and a screenshot in [evidence.md](evidence.md) with tenant name, IPs and IDs hidden. Tests with an empty result haven't been run yet.
 
 Tests 1 to 5 need the policy to be enforced for `pat.pilot` in dev. In report-only mode, look at the **Report-only** tab of the sign-in log entry instead.
 
